@@ -102,4 +102,6 @@ ffmpeg -i video.mp4 -frames:v 1 poster.jpg
 
 ## Licences
 
-The `adblock` engine is under the Mozilla Public License 2.0. EasyList, EasyPrivacy and Liste FR are made by the EasyList authors and offered under GPL 3 or CC BY-SA 3.0. The full notices are in the app, under Settings.
+The code of Salon is under the [MIT licence](LICENSE).
+
+The finished app also contains work by others, which keeps its own licence. The `adblock` engine is under the Mozilla Public License 2.0. EasyList, EasyPrivacy and Liste FR are made by the EasyList authors and offered under GPL 3 or CC BY-SA 3.0. The full notices are in the app, under Settings.
