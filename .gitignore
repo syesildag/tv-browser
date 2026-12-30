@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+native/target/
+# Made by tools/build-native.sh and tools/update-lists.sh
+app/src/main/jniLibs/
+app/src/main/assets/lists/
+# Never publish signing keys
+*.jks
+*.keystore
+*.p12
+key.properties
+.DS_Store
+tools/testsite/video.mp4
+tools/testsite/poster.jpg

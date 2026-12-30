@@ -1,0 +1,11 @@
+Ad blocking engine: adblock-rust by Brave Software, Mozilla Public License 2.0
+https://github.com/brave/adblock-rust
+
+Filter lists: EasyList and EasyPrivacy, by The EasyList authors, GPL 3 or CC BY-SA 3.0
+https://easylist.to
+Liste FR, by its authors, CC BY-SA 3.0
+https://forums.lanik.us
+
+Icons: Material Icons by Google, Apache License 2.0
+
+AndroidX WebKit: The Android Open Source Project, Apache License 2.0

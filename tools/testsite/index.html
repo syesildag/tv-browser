@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Salon test page</title>
+<meta property="og:image" content="/poster.jpg">
+<style>body{font:20px sans-serif;margin:20px;height:3000px}.pub{background:#fc8;padding:10px}a,button{font-size:20px;margin:6px;padding:8px}
+.player{position:relative;width:640px;height:360px;background:#000}.player video{width:100%;height:100%}.sub{position:absolute;bottom:20px;width:100%;text-align:center;color:#fff}</style>
+</head><body><h1>Salon test page</h1><script>const results={ad:"?"}</script>
+<div class="ad-banner-container pub" id="ad1">This advert must be hidden</div>
+<p id="r">…</p>
+<div class="player"><video id="v" src="/video.mp4" preload="metadata"></video><div class="sub">subtitle of the site</div></div>
+<button id="play">Play</button><button onclick="v.muted=!v.muted">Mute</button>
+<a href="/frame.html">Page with embedded player</a><a href="/second.html" target="_blank">Same site, new window</a>
+<a href="https://example.com/" target="_blank">Other site, new window</a><a href="https://doubleclick.net/x" target="_blank">Advert, new window</a>
+<a href="intent://x#Intent;end">Intent link</a><p><input placeholder="type here"></p>
+<script src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" onerror="results.ad='blocked'" onload="results.ad='LOADED'"></script>
+<script>
+const v=document.getElementById('v');
+play.onclick=()=>v.play();
+const M=window.MediaSource;
+results.av1=M.isTypeSupported('video/mp4; codecs="av01.0.05M.08"')||v.canPlayType('video/mp4; codecs="av01.0.05M.08"')||false;
+results.h264=M.isTypeSupported('video/mp4; codecs="avc1.640028"');results.vp9=M.isTypeSupported('video/webm; codecs="vp9"');
+results.auto=!!window.open('/second.html');
+navigator.mediaCapabilities.decodingInfo({type:'media-source',video:{contentType:'video/mp4; codecs="av01.0.05M.08"',width:1920,height:1080,bitrate:5e6,framerate:30}}).then(i=>results.av1info=i.supported);
+fetch('/headers').then(r=>r.text()).then(t=>results.headers=t.slice(0,300));
+const q=()=>v.getVideoPlaybackQuality();
+setInterval(()=>{results.hidden=getComputedStyle(ad1).display;results.full=!!document.fullscreenElement;results.t=v.currentTime.toFixed(1);results.dropped=q().droppedVideoFrames+'/'+q().totalVideoFrames;
+r.textContent=JSON.stringify(results);fetch('/log',{method:'POST',body:JSON.stringify(results)}).catch(()=>{})},1000);
+</script></body></html>

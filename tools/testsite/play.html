@@ -1,0 +1,2 @@
+<!doctype html><title>Frame test</title><body style="margin:0;background:#000"><video id="v" src="/video.mp4" autoplay muted style="width:100vw;height:100vh"></video>
+<script>setInterval(()=>{const q=v.getVideoPlaybackQuality();fetch('/log',{method:'POST',body:JSON.stringify({play:v.currentTime.toFixed(0),dropped:q.droppedVideoFrames,all:q.totalVideoFrames,h:v.videoHeight})})},5000)</script></body>
