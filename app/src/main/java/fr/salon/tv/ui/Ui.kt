@@ -5,17 +5,21 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.SystemClock
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
 import fr.salon.tv.R
+import fr.salon.tv.core.MenuSteps
+import fr.salon.tv.core.Nudge
 
 /** Colours and small building blocks shared by all screens. */
 object Ui {
@@ -56,7 +60,22 @@ object Ui {
         setOnClickListener { click() }
     }
 
-    fun Context.dialog(): AlertDialog.Builder = AlertDialog.Builder(this, R.style.Dialog)
+    fun Context.dialog(): AlertDialog.Builder {
+        val steps = MenuSteps()
+        return AlertDialog.Builder(this, R.style.Dialog).setOnKeyListener { dialog, code, event ->
+            val nudge = Nudge.of(code) ?: return@setOnKeyListener false
+            val view = (dialog as AlertDialog).window?.decorView
+            if (event.action == KeyEvent.ACTION_DOWN && view != null) steps.press(nudge, view)
+            true
+        }
+    }
+
+    /** Presses the arrow key as if it came from a remote, so that the focus moves as always. */
+    fun MenuSteps.press(nudge: Nudge, window: View) {
+        val key = move(nudge, SystemClock.uptimeMillis()) ?: return
+        val keyboard = BaseInputConnection(window, false)
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) keyboard.sendKeyEvent(KeyEvent(action, key))
+    }
 
     /** Yes/no question. The safe answer has the focus. Back means no. */
     fun Context.askUser(text: String, yes: Int, no: Int, answer: (Boolean) -> Unit): AlertDialog =

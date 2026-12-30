@@ -25,6 +25,8 @@ import fr.salon.tv.blocker.UpdateResult
 import fr.salon.tv.core.Address
 import fr.salon.tv.core.BackAction
 import fr.salon.tv.core.BackRules
+import fr.salon.tv.core.MenuSteps
+import fr.salon.tv.core.Nudge
 import fr.salon.tv.home.HomeView
 import fr.salon.tv.home.Images
 import fr.salon.tv.page.PageBar
@@ -42,6 +44,7 @@ import fr.salon.tv.ui.Ui.askText
 import fr.salon.tv.ui.Ui.askUser
 import fr.salon.tv.ui.Ui.dialog
 import fr.salon.tv.ui.Ui.dp
+import fr.salon.tv.ui.Ui.press
 import fr.salon.tv.ui.Ui.show
 
 /** The only screen: start screen, page and full screen video lie on top of each other here. */
@@ -82,7 +85,7 @@ class MainActivity : Activity(), PageHost, PageBar.Actions, HomeView.Actions {
         player = PlayerOverlay(this, page).apply { show(false) }
         pointer = Pointer(this) { if (fullscreen) player.content else page.content }.apply {
             onTopEdge = ::openBarAtTop
-            onRest = { x, y -> if (!fullscreen) page.nearestButton(x, y, ::moveTo) }
+            onRest = { x, y -> if (!fullscreen) page.nearestButton(x, y) { toX, toY -> snap(x, y, toX, toY) } }
         }
         loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList = android.content.res.ColorStateList.valueOf(Ui.ACCENT)
@@ -226,7 +229,14 @@ class MainActivity : Activity(), PageHost, PageBar.Actions, HomeView.Actions {
 
     // Keys
 
+    private val menuSteps = MenuSteps()
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        Nudge.of(event.keyCode)?.let { nudge ->
+            val hasPointer = !onHome && !barOpen && (!fullscreen || pointerInVideo)
+            if (event.action == KeyEvent.ACTION_DOWN) if (hasPointer) pointer.nudge(nudge) else menuSteps.press(nudge, root)
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return onBackKey(event)
         if (onHome || barOpen) return super.dispatchKeyEvent(event)
         if (fullscreen && !pointerInVideo) {

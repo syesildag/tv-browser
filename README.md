@@ -56,7 +56,7 @@ Turn on USB debugging in the TV's developer options, then:
 
 ```sh
 adb connect TV-ADDRESS:5555
-adb install -r dist/salon-1.0.apk   # or the one you built
+adb install -r dist/salon-1.1.apk   # or the one you built
 ```
 
 Turn USB debugging off again afterwards.

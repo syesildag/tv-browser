@@ -11,6 +11,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import fr.salon.tv.core.Nudge
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -26,12 +27,18 @@ class Pointer(context: Context, private val target: () -> View?) : View(context)
     private val density = resources.displayMetrics.density
     private var px = -1f
     private var py = -1f
+    val position get() = px to py
     private var dx = 0
     private var dy = 0
     private var since = 0L
     private var lastFrame = 0L
     private var lastScroll = 0L
     private var pressedAt = 0L
+    private var lastNudge = 0L
+    /** How far the trackpad has pushed up since it began at the top edge, or -1 if it began elsewhere. */
+    private var pushedUp = -1f
+    private var overX = 0f
+    private var overY = 0f
 
     private val shape = Path().apply {
         // A classic arrow, in dp from its tip.
@@ -97,6 +104,39 @@ class Pointer(context: Context, private val target: () -> View?) : View(context)
         }
     }
 
+    /** Follows the trackpad exactly. At the edge the rest of the way scrolls the page. */
+    fun nudge(by: Nudge) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastNudge > 350) {
+            overX = 0f
+            overY = 0f
+            pushedUp = if (py <= 1f) 0f else -1f
+        }
+        lastNudge = now
+        val wantX = px + by.x * density
+        val wantY = py + by.y * density
+        moveTo(wantX, wantY)
+        overX += wantX - px
+        overY += wantY - py
+        // Only a new push at the top opens the bar, not a swipe that happens to end there.
+        if (by.y > 0) pushedUp = -1f
+        if (pushedUp >= 0f && by.y < 0) {
+            pushedUp -= by.y
+            if (pushedUp >= 40f) { pushedUp = -1f; onTopEdge?.invoke() }
+        }
+        if (now - lastScroll < 30 || abs(overX) + abs(overY) < density) return
+        lastScroll = now
+        val one = 40 * density // A mouse wheel moves the page by 64 dp for 1, which feels slow under a finger.
+        scrollBy(overX / one, overY / one)
+        overX = 0f
+        overY = 0f
+    }
+
+    /** To a button near [x], [y], but only if the pointer is still there when the page has answered. */
+    fun snap(x: Float, y: Float, toX: Float, toY: Float) {
+        if (px == x && py == y && dx == 0 && dy == 0) moveTo(toX, toY)
+    }
+
     /** Lets go of all keys, for when something else takes them over. */
     fun release() {
         dx = 0
@@ -141,8 +181,11 @@ class Pointer(context: Context, private val target: () -> View?) : View(context)
         if (now - lastScroll < 60) return
         lastScroll = now
         val amount = 0.5f + min(held, 2f) * 0.5f
-        send(MotionEvent.ACTION_SCROLL) { it.setAxisValue(MotionEvent.AXIS_VSCROLL, -dy * amount); it.setAxisValue(MotionEvent.AXIS_HSCROLL, dx * amount) }
+        scrollBy(dx * amount, dy * amount)
     }
+
+    private fun scrollBy(x: Float, y: Float) =
+        send(MotionEvent.ACTION_SCROLL) { it.setAxisValue(MotionEvent.AXIS_VSCROLL, -y); it.setAxisValue(MotionEvent.AXIS_HSCROLL, x) }
 
     private fun hover() = send(MotionEvent.ACTION_HOVER_MOVE) {}
 
