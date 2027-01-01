@@ -56,7 +56,7 @@ Turn on USB debugging in the TV's developer options, then:
 
 ```sh
 adb connect TV-ADDRESS:5555
-adb install -r dist/salon-1.1.apk   # or the one you built
+adb install -r dist/salon-1.2.apk   # or the one you built
 ```
 
 Turn USB debugging off again afterwards.
@@ -66,6 +66,7 @@ Turn USB debugging off again afterwards.
 ```sh
 ./gradlew testDebugUnitTest lintDebug
 node --test tools/bridge.test.mjs
+node --test tools/scam.test.mjs     # needs Chrome; set CHROME to its program if it is somewhere else
 cargo test --manifest-path native/Cargo.toml --release
 ```
 
@@ -97,6 +98,7 @@ ffmpeg -i video.mp4 -frames:v 1 poster.jpg
 
 - One page at a time, and no downloads. That keeps memory use low.
 - Adverts that a site puts inside its own video stream, as YouTube does, cannot be blocked reliably.
+- Fake "confirm you're not a robot" layers with a QR code are removed by their looks. One that looks very different can still appear: never scan it.
 - Sites with strong copy protection may refuse to play or stay in low quality.
 - Only 32-bit ARM TVs are built. For another processor, add its target in `tools/build-native.sh` and `app/build.gradle.kts`.
 

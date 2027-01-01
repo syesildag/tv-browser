@@ -76,6 +76,102 @@
     later();
   };
 
+  // Fake "confirm you're not a robot" layers with a QR code. Their addresses change daily, so they are
+  // known by their looks: a floating layer with few words, a large square picture and nothing to fill in.
+
+  const shadows = new WeakMap(); // also the closed ones, filled by attachShadow below
+  const ASKS = /confirm|prove|verif|scan|prouve|vérifi/;
+  const ROBOT = /notarobot|notabot|arehuman|rehuman|pasunrobot|êteshumain/;
+  const SCAM = 'salon-fake-check';
+
+  const floats = (element) => {
+    const style = getComputedStyle(element);
+    return style.position === 'fixed' || (style.position !== 'static' && Number(style.zIndex) >= 1000);
+  };
+  /** The elements of a small part of the page, also in shadow roots and readable frames; null if it is large. */
+  const partsOf = (root) => {
+    const all = [root];
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      for (const from of [e, shadows.get(e) || e.shadowRoot, e.localName === 'iframe' && e.contentDocument?.body]) {
+        if (from) all.push(...from.children);
+      }
+      if (all.length > 300) return null;
+    }
+    return all;
+  };
+  /** The letters in these elements; null if there is more than an advert needs. `known` is a frame that may be there. */
+  const lettersOf = (parts, known) => {
+    let text = '';
+    for (const e of parts || []) {
+      if (e.matches('video,form,input,textarea,select') || (e.localName === 'iframe' && e !== known && !e.contentDocument)) return null;
+      if (e.matches('script,style,noscript')) continue;
+      for (const from of [e, shadows.get(e) || e.shadowRoot, e.localName === 'iframe' && e.contentDocument?.body]) {
+        for (const node of from ? from.childNodes : []) if (node.nodeType === 3) text += node.data;
+      }
+      if (text.length > 2000) return null;
+    }
+    text = text.replace(/[^\p{L}]/gu, '').toLowerCase();
+    return parts && text.length < 250 ? text : null;
+  };
+  const isSquare = (element) => {
+    const r = element.getBoundingClientRect();
+    return r.width >= 150 && Math.abs(r.width - r.height) < r.width * 0.1 &&
+      (element.matches('img,canvas,svg') || getComputedStyle(element).backgroundImage !== 'none');
+  };
+  const isScam = (parts) => {
+    const text = lettersOf(parts);
+    return !!text && ASKS.test(text) && ROBOT.test(text) && parts.some(isSquare);
+  };
+  const around = (element) => {
+    const list = [];
+    for (let e = element; e && e !== document.body && e !== document.documentElement; e = e.parentElement) list.push(e);
+    return list;
+  };
+  const middle = () => document.elementsFromPoint(innerWidth / 2, innerHeight / 2);
+  const hideLayer = (layer, known) => {
+    const hideOne = (element) => element.style.setProperty('display', 'none', 'important');
+    let whole = layer;
+    for (const e of around(layer.parentElement)) {
+      if (lettersOf(partsOf(e), known) === null || !(floats(e) || e.childElementCount === 1)) break;
+      whole = e;
+    }
+    hideOne(whole);
+    // An empty sheet below it would still dim the page and catch every click.
+    for (const e of middle()) {
+      const r = e.getBoundingClientRect();
+      if (floats(e) && Number(getComputedStyle(e).zIndex) >= 1000 && !e.matches('iframe,video,img,canvas') && !e.childElementCount &&
+        !e.textContent.trim() && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9) hideOne(e);
+    }
+  };
+  const tellParent = () => window.parent.postMessage(SCAM, '*');
+  const lookForScam = () => {
+    if (document.hidden || document.fullscreenElement || !document.body || innerWidth < 150) return;
+    const seenHere = new Set();
+    for (const hit of middle()) {
+      const chain = around(hit);
+      for (const e of chain) {
+        if (seenHere.has(e)) break;
+        seenHere.add(e);
+        const parts = partsOf(e);
+        if (!parts) break;
+        if (isScam(parts) && (chain.some(floats) || parts.some(floats))) return hideLayer(e);
+      }
+    }
+    // The advert may fill a frame of its own; the page around it knows whether that frame floats.
+    if (!top && isScam(partsOf(document.body))) tellParent();
+  };
+  const watchScams = () => {
+    addEventListener('message', (event) => {
+      if (event.data !== SCAM) return;
+      const frame = [...document.querySelectorAll('iframe')].find((f) => f.contentWindow === event.source);
+      if (!frame) return;
+      if (around(frame).some(floats)) hideLayer(frame, frame);
+      else if (!top && lettersOf(partsOf(document.body), frame) === '') tellParent();
+    });
+    setInterval(lookForScam, 500);
+  };
+
   // Videos
 
   let current = null; // the main video of this frame
@@ -174,6 +270,7 @@
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (options) {
     const root = attach.call(this, options);
+    shadows.set(this, root);
     listen(root);
     return root;
   };
@@ -207,6 +304,7 @@
     hide: (m) => {
       addStyle(m.css);
       if (m.names) watchNames();
+      watchScams();
     },
     css: (m) => addStyle(m.css),
     toggle: () => { if (current?.paused) current.play().catch(() => {}); else pause(); },

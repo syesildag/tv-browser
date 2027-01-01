@@ -12,8 +12,8 @@ android {
         applicationId = "fr.salon.tv"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         ndk { abiFilters += "armeabi-v7a" }
     }
     androidResources { localeFilters += listOf("en", "fr") }
