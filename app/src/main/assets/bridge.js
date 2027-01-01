@@ -119,9 +119,9 @@
     return r.width >= 150 && Math.abs(r.width - r.height) < r.width * 0.1 &&
       (element.matches('img,canvas,svg') || getComputedStyle(element).backgroundImage !== 'none');
   };
-  const isScam = (parts) => {
+  const asks = (parts) => {
     const text = lettersOf(parts);
-    return !!text && ASKS.test(text) && ROBOT.test(text) && parts.some(isSquare);
+    return !!text && ASKS.test(text) && ROBOT.test(text);
   };
   const around = (element) => {
     const list = [];
@@ -129,47 +129,116 @@
     return list;
   };
   const middle = () => document.elementsFromPoint(innerWidth / 2, innerHeight / 2);
-  const hideLayer = (layer, known) => {
-    const hideOne = (element) => element.style.setProperty('display', 'none', 'important');
+  /** The layer with everything that belongs to it. `known` is the advert's frame, if it has one. */
+  const wholeLayer = (layer, known) => {
     let whole = layer;
     for (const e of around(layer.parentElement)) {
       if (lettersOf(partsOf(e), known) === null || !(floats(e) || e.childElementCount === 1)) break;
       whole = e;
     }
-    hideOne(whole);
     // An empty sheet below it would still dim the page and catch every click.
-    for (const e of middle()) {
+    const sheets = middle().filter((e) => {
       const r = e.getBoundingClientRect();
-      if (floats(e) && Number(getComputedStyle(e).zIndex) >= 1000 && !e.matches('iframe,video,img,canvas') && !e.childElementCount &&
-        !e.textContent.trim() && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9) hideOne(e);
+      return floats(e) && Number(getComputedStyle(e).zIndex) >= 1000 && !e.matches('iframe,video,img,canvas') && !e.childElementCount &&
+        !e.textContent.trim() && r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9;
+    });
+    return [whole, ...sheets];
+  };
+  const hide = (elements) => { for (const e of elements) e.style.setProperty('display', 'none', 'important'); };
+
+  // A layer whose picture is still loading is made see-through until it is clear what it is.
+  const PATIENCE = 1500;
+  const doubted = new Map(); // element → since when, and its own opacity
+  const doubt = (elements) => {
+    const now = performance.now();
+    for (const e of elements) {
+      if (!doubted.has(e)) doubted.set(e, { since: now, own: e.style.opacity });
+      if (now - doubted.get(e).since < PATIENCE) e.style.setProperty('opacity', '0', 'important');
     }
   };
+  const trustAgain = (still) => {
+    for (const [e, { since, own }] of doubted) {
+      if (e.style.getPropertyPriority('opacity') && (!still.includes(e) || performance.now() - since >= PATIENCE)) e.style.opacity = own;
+      if (!e.isConnected) doubted.delete(e);
+    }
+  };
+
   const tellParent = () => window.parent.postMessage(SCAM, '*');
   const lookForScam = () => {
     if (document.hidden || document.fullscreenElement || !document.body || innerWidth < 150) return;
-    const seenHere = new Set();
-    for (const hit of middle()) {
+    const still = [];
+    const judge = (parts, layer) => {
+      if (!asks(parts)) return false;
+      const sure = parts.some(isSquare);
+      if (sure && layer !== document.body) hide(wholeLayer(layer));
+      else { const all = layer === document.body ? [layer] : wholeLayer(layer); doubt(all); still.push(...all); }
+      if (sure && layer === document.body) tellParent();
+      return true;
+    };
+    const done = new Set();
+    search: for (const hit of middle()) {
       const chain = around(hit);
+      if (!chain.some((e) => floats(e) || shadows.has(e) || e.shadowRoot)) continue;
       for (const e of chain) {
-        if (seenHere.has(e)) break;
-        seenHere.add(e);
+        if (done.has(e)) break;
+        done.add(e);
         const parts = partsOf(e);
         if (!parts) break;
-        if (isScam(parts) && (chain.some(floats) || parts.some(floats))) return hideLayer(e);
+        if ((chain.some(floats) || parts.some(floats)) && judge(parts, e)) break search;
       }
     }
     // The advert may fill a frame of its own; the page around it knows whether that frame floats.
-    if (!top && isScam(partsOf(document.body))) tellParent();
+    if (!top && !still.length) judge(partsOf(document.body), document.body);
+    trustAgain(still);
   };
+
+  // Changes are looked at just before they are painted, so that the layer is never seen.
+  // On a large page one look takes this TV longer than a frame. Progress bars and the like change all the
+  // time, so looks for such changes may only take a tenth of it; the timer below sees what they miss.
+  let asked = false;
+  let restUntil = 0;
+  const lookSoon = (added) => {
+    if (asked || (!added && performance.now() < restUntil)) return;
+    asked = true;
+    requestAnimationFrame(() => {
+      asked = false;
+      const start = performance.now();
+      lookForScam();
+      const end = performance.now();
+      restUntil = end + (end - start) * 9;
+    });
+  };
+  let watching = false;
+  const CHANGES = { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style', 'src'] };
+  const changes = new MutationObserver((list) => {
+    if (!watching) return;
+    let added = false;
+    let changed = false;
+    for (const change of list) {
+      if (change.type === 'attributes') changed = true;
+      for (const node of change.addedNodes) {
+        if (node.nodeType === 1) added = true;
+        if (node.localName === 'iframe' && node.contentDocument) changes.observe(node.contentDocument, CHANGES);
+      }
+    }
+    if (added || changed) lookSoon(added);
+  });
   const watchScams = () => {
+    // The real checks live in frames of their own.
+    const host = location.hostname;
+    if (/(^|\.)(recaptcha\.net|hcaptcha\.com|challenges\.cloudflare\.com)$/.test(host) ||
+      (/(^|\.)google\.com$/.test(host) && location.pathname.startsWith('/recaptcha/'))) return;
     addEventListener('message', (event) => {
       if (event.data !== SCAM) return;
       const frame = [...document.querySelectorAll('iframe')].find((f) => f.contentWindow === event.source);
       if (!frame) return;
-      if (around(frame).some(floats)) hideLayer(frame, frame);
+      if (around(frame).some(floats)) hide(wholeLayer(frame, frame));
       else if (!top && lettersOf(partsOf(document.body), frame) === '') tellParent();
     });
-    setInterval(lookForScam, 500);
+    watching = true;
+    changes.observe(document, CHANGES);
+    lookForScam();
+    setInterval(lookForScam, 500); // for what moves into view without a change to the page
   };
 
   // Videos
@@ -271,6 +340,7 @@
   Element.prototype.attachShadow = function (options) {
     const root = attach.call(this, options);
     shadows.set(this, root);
+    changes.observe(root, CHANGES);
     listen(root);
     return root;
   };

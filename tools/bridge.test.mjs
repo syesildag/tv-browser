@@ -49,6 +49,7 @@ function page({ embedded = false } = {}) {
     salonPort: port, document, navigator: { userActivation: { isActive: false } }, location: { href: 'https://films.test/a' },
     performance: { now: () => now }, addEventListener: document.addEventListener, innerWidth: 960, innerHeight: 540,
     Element, HTMLMediaElement, HTMLVideoElement, URL, setTimeout: (f) => f(), scrollY: 0,
+    MutationObserver: class { observe() {} },
   };
   window.window = window;
   window.top = embedded ? {} : window;

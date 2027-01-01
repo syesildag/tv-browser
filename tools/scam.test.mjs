@@ -11,6 +11,23 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const skip = !existsSync(CHROME) && 'Chrome is not installed';
 const bridge = readFileSync(new URL('../app/src/main/assets/bridge.js', import.meta.url), 'utf8');
 
+/** Counts the frames in which the question is painted. A new ResizeObserver reports last, just before painting. */
+const counter = `if (window === window.top) window.shown = 0;
+  window.watch = (root) => {
+    const next = () => {
+      const last = new ResizeObserver(() => {
+        last.disconnect();
+        const title = root.querySelector('h2');
+        if (title?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) window.top.postMessage('shown', '*');
+      });
+      if (document.documentElement) last.observe(document.documentElement);
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+  };
+  if (window === window.top) addEventListener('message', (event) => { if (event.data === 'shown') window.shown++; });
+  watch(document);`;
+
 /** Plays the app's part: answers "hello" as PageView.kt does when the ad blocker is on for the site. */
 const inject = (on) => `window.salonPort = { postMessage(text) {
   if (${on} && JSON.parse(text).t === 'hello') setTimeout(() => this.onmessage({ data: '{"c":"hide","css":"","names":false}' }));
@@ -32,7 +49,15 @@ const PAGES = {
   '/advert': ASK + QR,
   '/french': `${SITE}<div id="x" style="${FULL}"><h2>Confirmez que vous n’êtes pas un robot</h2>${QR}</div>`,
   '/again': `${SITE}<script>setInterval(() => { if (!window.x?.checkVisibility()) { window.x?.remove(); document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<div id="x" style="${FULL}">${ASK}${QR}</div>`)}); } }, 1700)</script>`,
+  '/slow-picture': `${SITE}<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<div id="x" style="${FULL}">${ASK}<img src="/picture"></div>`)}), 900)</script>`,
+  '/ready-made': `${SITE}<div id="x" style="${FULL};display:none">${ASK}${QR}</div><script>setTimeout(() => { x.style.display = 'block'; }, 900)</script>`,
+  '/late-shadow': `${SITE}<div id="x"></div><script>const root = x.attachShadow({ mode: 'closed' }); setTimeout(() => { root.innerHTML = ${JSON.stringify(`<div style="${FULL}">${ASK}${QR}</div>`)}; watch(root); }, 900)</script>`,
+  '/late-blank-frame': `${SITE}<script>setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<iframe id="x" style="${FULL};width:100%;height:100%"></iframe>'); setTimeout(() => { x.contentDocument.body.innerHTML = ${JSON.stringify(ASK + QR)}; watch(x.contentDocument); }, 200); }, 900)</script>`,
+  '/late-frame': `${SITE}<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<div id="x" style="${FULL}"><iframe src="http://ads.localhost:PORT/late-advert" style="width:100%;height:100%"></iframe></div>`)}), 300)</script>`,
+  '/late-advert': `<script>setTimeout(() => { document.body.innerHTML = ${JSON.stringify(ASK + QR)}; }, 900)</script>`,
   // These must stay.
+  '/real-check': `<div id="x" style="${FULL}"><iframe src="http://www.recaptcha.net:PORT/advert" style="width:100%;height:100%"></iframe></div>`,
+  '/no-picture': `<div id="x" style="${FULL}">${ASK}<button>Continue</button></div>`,
   '/over-player': `<div style="${FULL}"><video id="x" style="width:100%;height:100%"></video><div id="ad" style="${FULL}">${ASK}${QR}</div></div>`,
   '/login': `<div id="x" style="${FULL}"><h2>Scan this code to sign in</h2>${QR}</div>`,
   '/captcha': `<div id="x" style="${FULL}"><h2>Confirm you're not a robot</h2>${QR}<input placeholder="Type the letters"></div>`,
@@ -53,6 +78,10 @@ const call = (method, params = {}, sessionId) => new Promise((resolve, reject) =
 before(async () => {
   if (skip) return;
   server = createServer((request, response) => {
+    if (request.url === '/picture') {
+      response.setHeader('Content-Type', 'image/svg+xml');
+      return setTimeout(() => response.end('<svg xmlns="http://www.w3.org/2000/svg" width="430" height="430"><path d="M0 0h99v99H0z"/></svg>'), 600);
+    }
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(`<!doctype html><body>${(PAGES[request.url] ?? '').replaceAll('PORT', port)}`);
   });
@@ -61,7 +90,7 @@ before(async () => {
   profile = mkdtempSync(join(tmpdir(), 'salon-chrome-'));
   // One process for all frames, as in the TV's web engine, so that the script reaches every frame.
   chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--window-size=960,640', '--disable-site-isolation-trials', '--disable-features=IsolateOrigins,site-per-process', 'about:blank']);
+    '--window-size=960,640', '--host-resolver-rules=MAP *.recaptcha.net 127.0.0.1', '--disable-site-isolation-trials', '--disable-features=IsolateOrigins,site-per-process', 'about:blank']);
   const address = await new Promise((found, failed) => {
     let text = '';
     chrome.stderr.on('data', (part) => { const m = /ws:\/\/\S+/.exec(text += part); if (m) found(m[0]); });
@@ -92,7 +121,7 @@ async function look(path, expression, on = true) {
   await call('Page.enable', {}, sessionId);
   // Without this, Chrome does not run the script in pages that have no script themselves.
   await call('Runtime.enable', {}, sessionId);
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: inject(on) }, sessionId);
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `${inject(on)}\n${counter}` }, sessionId);
   await call('Page.navigate', { url: `http://films.localhost:${port}${path}` }, sessionId);
   await new Promise((done) => setTimeout(done, 2_500));
   const { result } = await call('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
@@ -101,20 +130,33 @@ async function look(path, expression, on = true) {
 }
 const MIDDLE = 'document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.id';
 const VISIBLE = "document.getElementById('x').checkVisibility()";
+const VISIBLE_AT_LAST = "document.getElementById('x').checkVisibility({ opacityProperty: true })";
 
 // The pages mostly wait, so they are opened together.
-describe('fake checks', { concurrency: 5 }, () => {
-  for (const path of ['/plain', '/late', '/backdrop', '/shadow', '/blank-frame', '/frame', '/frames', '/french', '/again']) {
+describe('fake checks', { concurrency: 8 }, () => {
+  for (const path of ['/plain', '/late', '/backdrop', '/shadow', '/blank-frame', '/frame', '/frames', '/french', '/again', '/slow-picture', '/ready-made', '/late-shadow', '/late-blank-frame', '/late-frame']) {
     test(`the fake check goes away and the page below can be used: ${path}`, { skip }, async () => {
       assert.equal(await look(path, MIDDLE), 'middle');
     });
   }
 
-  for (const path of ['/login', '/captcha', '/widget', '/film', '/article', '/player', '/over-player']) {
+  for (const path of ['/login', '/captcha', '/widget', '/film', '/article', '/player', '/over-player', '/real-check', '/no-picture']) {
     test(`this stays: ${path}`, { skip }, async () => {
-      assert.equal(await look(path, VISIBLE), true);
+      assert.equal(await look(path, VISIBLE_AT_LAST), true);
     });
   }
+
+  for (const path of ['/late', '/again', '/slow-picture', '/ready-made', '/late-shadow', '/late-blank-frame', '/late-frame']) {
+    test(`the fake check is not even seen for a moment: ${path}`, { skip }, async () => {
+      assert.equal(await look(path, 'shown'), 0);
+    });
+  }
+
+  test('the counter of these tests works', { skip }, async () => {
+      const paths = ['/late', '/late-shadow', '/late-blank-frame', '/late-frame'];
+      const counts = await Promise.all(paths.map((path) => look(path, 'shown', false)));
+      assert.ok(Math.min(...counts) > 10, String(counts));
+  });
 
   test('a layer over a player goes away without the player', { skip }, async () => {
     assert.equal(await look('/over-player', "document.getElementById('ad').checkVisibility()"), false);
